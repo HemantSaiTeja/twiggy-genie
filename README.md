@@ -22,7 +22,7 @@ Order food from any AI assistant over MCP. This repo has three pieces in one Nod
                                                         Twiggy Commerce (SQLite) + simulator
 ```
 
-**Live demo:** _(add the Render URL here after deploying; see [Deploy](#deploy))_ · MCP endpoint: `<live-url>/mcp`
+**Live demo:** https://twiggy-genie-hjm7.onrender.com · MCP endpoint: `https://twiggy-genie-hjm7.onrender.com/mcp` (free Render instance: the first request after ~15 min idle takes ~50 s to wake up)
 **Architecture, data model and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Test logins
@@ -150,7 +150,7 @@ Offline rules agent, all 40 intents, run on 2026-12-27 (`eval/results/rules-late
 | Avg latency | 90 ms per intent, 41 ms per turn (local, no LLM) |
 | Cost | $0 (no LLM calls) |
 
-**Read these numbers with care.** I wrote the rules planner while looking at these 40 intents, and they contain only 10 distinct requests repeated across cities. 100% shows that the tools, guardrails and confirmation flow work end to end. It does not show that the planner generalises to new phrasing. That is the LLM driver's job. LLM results aren't in this table because no LLM key was available when it was built. To add them, set a key and run `npm run eval -- --agent llm`; the same script reports tokens and USD cost per intent. The LLM driver's streaming, tool-call parsing and place_order gate were tested against `scripts/mock-llm.js`, a scripted OpenAI-compatible server that deliberately tries to order in the same turn as the preview. Genie blocks it.
+**Read these numbers with care.** I wrote the rules planner while looking at these 40 intents, and they contain only 10 distinct requests repeated across cities. 100% shows that the tools, guardrails and confirmation flow work end to end. It does not show that the planner generalises to new phrasing. That is the LLM driver's job. **LLM agent (Groq, gpt-oss-120b with gpt-oss-20b fallback):** a partial run passed 11 of the first 17 intents with **0 constraint violations**, at about $0.002 and ~12k tokens per intent. The failures were the model stopping after one tool call. That led to the code-level nudges, the model fallback, and the recovery for malformed zero-argument tool calls now in `src/agent/llm.js`. The run was then cut short by the Groq free tier's limit of 100 requests per day per model. To produce the full table, run `npm run eval -- --agent llm` with a key that has quota; the script reports success, violations, tokens and USD cost per intent. The LLM driver's streaming, tool-call parsing and place_order gate were tested against `scripts/mock-llm.js`, a scripted OpenAI-compatible server that deliberately tries to order in the same turn as the preview. Genie blocks it.
 
 ## REST API (M1, M2)
 
@@ -185,8 +185,8 @@ Offline rules agent, all 40 intents, run on 2026-12-27 (`eval/results/rules-late
 | G1 | Streaming replies with a readable tool-call trace | ✅ Done | `public/app.js`, `/api/chat` SSE |
 | G2 | Preference memory ("my usual") | ✅ Done (`get_order_history` usuals; "my usual" in Genie) | `src/commerce.js#getUsuals` |
 | G3 | Live order tracking pushed into chat | ✅ Done (SSE) | `/api/orders-stream` |
-| — | Live deployment | ⏳ Config ready (`render.yaml`), needs a Render account to deploy | — |
-| — | Real-LLM eval numbers | ⏳ Pending an API key | `npm run eval -- --agent llm` |
+| — | Live deployment | ✅ https://twiggy-genie-hjm7.onrender.com (Render free plan, from `render.yaml`) | — |
+| — | Real-LLM eval numbers | ⏳ Partial: Groq free tier allows 100 requests/day/model; full run pending quota | `npm run eval -- --agent llm` |
 
 ## Deploy
 

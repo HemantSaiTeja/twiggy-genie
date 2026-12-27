@@ -91,9 +91,11 @@ async function completion(cfg, messages, tools, emit) {
   let content = '';
   const calls = [];
   let usage = null;
+  let streamError = null;
   for await (const data of sseLines(resp.body)) {
     if (data === '[DONE]') break;
     let j; try { j = JSON.parse(data); } catch { continue; }
+    if (j.error) { streamError = j.error; if (process.env.LLM_DEBUG) console.log("[llm stream error]", JSON.stringify(j.error).slice(0, 300)); }
     if (j.usage) usage = j.usage;
     if (j.x_groq?.usage) usage = j.x_groq.usage; // Groq reports streaming usage here
     const delta = j.choices?.[0]?.delta;
@@ -107,7 +109,7 @@ async function completion(cfg, messages, tools, emit) {
       if (tc.function?.arguments) calls[k].function.arguments += tc.function.arguments;
     }
   }
-  return { content, calls: calls.filter(Boolean), usage };
+  return { content, calls: calls.filter(Boolean), usage, streamError };
 }
 
 /** Shrink tool results before they go to the model: fewer tokens, same decision-relevant facts. */
@@ -129,7 +131,20 @@ export async function runLlmTurn({ user, conv, message, tools, callTool, emit, s
   let cartDirty = false; // cart changed this turn and no preview since
   for (let step = 0; step < 12; step++) {
     const messages = [{ role: 'system', content: systemPrompt(user, conv) }, ...conv.messages.slice(-40)];
-    const { content, calls, usage } = await completion(cfg, messages, oaTools, emit);
+    let { content, calls, usage, streamError } = await completion(cfg, messages, oaTools, emit);
+    // Some models emit malformed JSON for zero-argument tools (e.g. preview_order -> {""}); the provider then
+    // rejects the call (tool_use_failed). Recover: take the tool name from the failed generation, keep any
+    // parseable arguments, and run it through the normal gated path.
+    if (!calls.length && streamError?.code === 'tool_use_failed' && streamError.failed_generation) {
+      const fg = String(streamError.failed_generation);
+      const name = fg.match(/"name"\s*:\s*"([a-z_]+)"/)?.[1];
+      if (name && oaTools.some((t) => t.function.name === name)) {
+        let args = {};
+        const raw = fg.match(/"arguments"\s*:\s*(\{[\s\S]*\})\s*\}?\s*$/)?.[1];
+        try { args = raw ? JSON.parse(raw) : {}; } catch { args = {}; }
+        calls = [{ id: `recovered_${Date.now()}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }];
+      }
+    }
     stats.model = cfg.lastModel;
     if (process.env.LLM_DEBUG) console.log(`[llm ${cfg.lastModel}] step ${step} content=${JSON.stringify((content || '').slice(0, 120))} calls=${calls.map((c) => c.function.name + c.function.arguments).join(' | ')} usage=${JSON.stringify(usage)}`);
     if (usage) {
