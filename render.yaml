@@ -1,0 +1,17 @@
+# One-click deploy on Render (Blueprint). The free plan's disk is ephemeral: the SQLite DB
+# re-seeds from data/*.json (and the demo accounts) on every restart, which is fine for a demo.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: node
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: SIM_STAGE_SECONDS
+        value: "20"
+      - key: GROQ_API_KEY
+        sync: false   # set in the Render dashboard; leave empty to run the offline rules agent

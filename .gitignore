@@ -1,0 +1,4 @@
+data/twiggy.db*
+node_modules/
+.env
+eval/results/*.jsonl
