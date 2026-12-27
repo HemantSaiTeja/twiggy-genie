@@ -5,7 +5,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { bearer } from '../auth.js';
 import { dishes } from '../db.js';
 import { isAffirmative, normalizeAllergen, dietAllows, dishAllergens, HIGH_VALUE_LIMIT } from '../guardrails.js';
-import { llmConfig, runLlmTurn } from './llm.js';
+import { llmConfig, runLlmTurn, LlmUnavailable } from './llm.js';
 import { runRulesTurn } from './rules.js';
 
 const conversations = new Map();
@@ -100,13 +100,24 @@ export async function runTurn({ user, token, conversationId, message, emit, base
     const callTool = makeToolRunner({ client, conv, userMessage: message, emit, stats });
     const mode = agent || (llmConfig() ? 'llm' : 'rules');
     let reply;
+    let agentUsed = mode;
     if (mode === 'llm') {
       const { tools } = await client.listTools();
-      reply = await runLlmTurn({ user, conv, message, tools, callTool, emit, stats });
+      try {
+        reply = await runLlmTurn({ user, conv, message, tools, callTool, emit, stats });
+      } catch (e) {
+        if (!(e instanceof LlmUnavailable)) throw e;
+        // Keep the app usable when the LLM provider is out of quota: answer this turn with the offline planner,
+        // which uses the same MCP tools and gates, and keep the LLM history consistent for later turns.
+        emit({ type: 'status', message: 'The AI model is over its free quota right now, so Genie is answering in fast offline mode.' });
+        reply = await runRulesTurn({ user, conv, message, callTool, emit });
+        conv.messages.push({ role: 'assistant', content: reply });
+        agentUsed = 'rules-fallback';
+      }
     } else {
       reply = await runRulesTurn({ user, conv, message, callTool, emit });
     }
-    const metrics = { agent: mode, tool_calls: stats.toolCalls, latency_ms: Date.now() - started, usage: stats.usage, cost_usd: stats.cost_usd };
+    const metrics = { agent: agentUsed, model: agentUsed === 'llm' ? stats.model : undefined, tool_calls: stats.toolCalls, latency_ms: Date.now() - started, usage: stats.usage, cost_usd: stats.cost_usd };
     emit({ type: 'done', reply, metrics });
     return { reply, metrics };
   } finally { await client.close().catch(() => {}); }
