@@ -154,6 +154,7 @@ async function send(text) {
         } else if (ev.type === 'cart') renderCart(ev.cart);
         else if (ev.type === 'order') { orders.set(ev.order.order_id, ev.order); renderOrders(); }
         else if (ev.type === 'error') addMsg('error', ev.message);
+        else if (ev.type === 'status') { const s = document.createElement('div'); s.className = 'muted'; s.style.fontSize = '11.5px'; s.textContent = '⏳ ' + ev.message; trace.appendChild(s); }
         else if (ev.type === 'done') {
           if (bubble) bubble.classList.remove('typing');
           const m = ev.metrics; const t = document.createElement('div');
